@@ -105,8 +105,12 @@ def run(day: date, dry_run: bool, force: bool) -> None:
     signals, unlisted = load_signals(day)
     day_rows = signals[signals["date"] == pd.Timestamp(day)]
     if day_rows.empty:
-        deliver([f"ℹ️ <b>NSE Signal Alerts</b>: no NSE data for {day} "
-                 "(market holiday, or the file isn't published yet)."], dry_run)
+        late_enough = pd.Timestamp.now(tz="Asia/Kolkata").hour >= 21
+        if late_enough or day != date.today():
+            deliver([f"ℹ️ <b>NSE Signal Alerts</b>: no NSE data for {day} "
+                     "(market holiday, or the file isn't published yet)."], dry_run)
+        else:
+            print("NSE file not published yet - the 21:45 run will try again.")
         return
 
     messages = []
@@ -161,4 +165,15 @@ def run(day: date, dry_run: bool, force: bool) -> None:
 
 if __name__ == "__main__":
     args = parse_args()
-    run(args.date, args.dry_run, args.force)
+    try:
+        run(args.date, args.dry_run, args.force)
+    except Exception as err:
+        # Never fail silently: tell Telegram, then re-raise so GitHub marks the run as failed
+        if not args.dry_run:
+            try:
+                telegram_alert.send_message(
+                    f"❌ <b>NSE Signal Alerts</b>: pipeline failed for {args.date} "
+                    f"({telegram_alert.esc(type(err).__name__)}). Check the GitHub Actions log.")
+            except Exception:
+                pass                    # if Telegram itself is down, GitHub's red X still shows
+        raise

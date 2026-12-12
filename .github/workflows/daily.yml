@@ -1,0 +1,63 @@
+name: Daily NSE signal
+
+on:
+  schedule:
+    - cron: "15 14 * * 1-5"   # 14:15 UTC = 19:45 IST, Mon-Fri
+    - cron: "15 16 * * 1-5"   # 16:15 UTC = 21:45 IST, safety-net run (skips if already logged)
+  workflow_dispatch:          # adds a manual "Run workflow" button on GitHub
+    inputs:
+      date:
+        description: "Trading date YYYY-MM-DD (leave blank for today)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Dry run (print only, no Telegram, no log)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write             # allows the job to commit the CSV log back to the repo
+
+concurrency:
+  group: daily-signal         # never run two copies at the same time
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Run the pipeline
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TZ: Asia/Kolkata                     # so date.today() is the Indian date
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=""
+          if [ -n "$INPUT_DATE" ]; then ARGS="$ARGS --date $INPUT_DATE"; fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          python -m src.main $ARGS
+
+      - name: Commit the alert log
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/alerts/
+          git diff --cached --quiet || git commit -m "Daily alert log $(date +%F)"
+          git pull --rebase
+          git push

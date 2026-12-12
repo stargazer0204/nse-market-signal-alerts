@@ -1,5 +1,5 @@
-pandas
-pyarrow
-requests
-python-dotenv
-google-genai
+pandas==3.1.2
+pyarrow==26.0.1
+requests==2.34.2
+python-dotenv==1.2.4
+google-genai==3.9.0
