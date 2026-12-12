@@ -84,14 +84,17 @@ def download_bhavcopy(day: date, session: requests.Session) -> pd.DataFrame | No
     df["date"] = pd.to_datetime(df["date"])
     return df.reset_index(drop=True)
 def get_nifty50_symbols(session: requests.Session) -> list[str]:
-    """Download today's NIFTY 50 constituent list and save a copy."""
+    """Download today's NIFTY 50 list; save symbol + company name (needed for news search)."""
     response = session.get(NIFTY50_URL, timeout=20)
     response.raise_for_status()
     df = pd.read_csv(io.StringIO(response.text))
-    df.columns = df.columns.str.strip()          # remove stray spaces in headers
-    symbols = sorted(df["Symbol"].str.strip())
-    pd.Series(symbols, name="symbol").to_csv(PROCESSED_DIR / "nifty50_symbols.csv", index=False)
-    return symbols
+    df.columns = df.columns.str.strip()
+    out = pd.DataFrame({
+        "symbol": df["Symbol"].str.strip(),
+        "company": df["Company Name"].str.strip(),
+    }).sort_values("symbol")
+    out.to_csv(PROCESSED_DIR / "nifty50_symbols.csv", index=False)
+    return out["symbol"].tolist()
 
 
 def get_day(day: date, session: requests.Session) -> pd.DataFrame | None:
