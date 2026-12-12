@@ -2,3 +2,4 @@ pandas
 pyarrow
 requests
 python-dotenv
+google-genai
