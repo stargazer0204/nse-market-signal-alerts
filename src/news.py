@@ -27,7 +27,7 @@ QUERY_OVERRIDES = {
     "HDFCLIFE": '"HDFC Life"',
     "HINDUNILVR": '"Hindustan Unilever" OR HUL',
     "INDIGO": '"IndiGo" OR "InterGlobe Aviation"',
-    "ITC": '"ITC" -GST -GSTR -"input tax" -"tax credit" -"ITC Hotels" -"Trade Commission"',
+    "ITC": '"ITC Ltd" OR "ITC shares" OR "ITC share" OR "ITC stock" OR "ITC cigarette" OR "ITC FMCG"',
     "JIOFIN": '"Jio Financial"',
     "MARUTI": '"Maruti Suzuki"',
     "MAXHEALTH": '"Max Healthcare"',
@@ -38,7 +38,7 @@ QUERY_OVERRIDES = {
     "TATACONSUM": '"Tata Consumer"',
     "TCS": '"Tata Consultancy Services" OR "TCS shares" OR "TCS share price"',
     "TMPV": '"Tata Motors Passenger Vehicles" OR TMPV OR "Tata Motors PV"',
-    "TRENT": '"Trent" (Tata OR Zudio OR Westside OR shares OR stock)',
+    "TRENT": '"Trent Ltd" OR "Trent shares" OR "Trent share" OR "Trent stock" OR Zudio',
 }
 
 # Auto-generated price pages ("X Share Price Today - Live NSE"), not news.
@@ -111,23 +111,29 @@ def last_weekday(d: date) -> date:
     return d
 
 
-def news_activity(query: str, day: date) -> dict:
-    """Headlines on `day` vs the average of the previous 5 weekdays (one search per day)."""
-    today_news, capped = headlines_on_day(query, day)
-    baseline_counts = []
-    for d in previous_weekdays(day, BASELINE_WEEKDAYS):
-        time.sleep(1)                                      # be polite to Google
+def collect_news(query: str, day: date) -> tuple[pd.DataFrame, dict, bool]:
+    """Headlines for `day` + previous 5 weekdays.
+    Returns (all headlines tagged with news_day, raw count per day, whether a cap was hit)."""
+    days = [day] + previous_weekdays(day, BASELINE_WEEKDAYS)
+    frames, counts, capped = [], {}, False
+    for i, d in enumerate(days):
+        if i:
+            time.sleep(1)                                  # be polite to Google
         news, cap = headlines_on_day(query, d)
-        baseline_counts.append(len(news))
+        counts[d] = len(news)
+        frames.append(news.assign(news_day=d))
         capped = capped or cap
-    prev_avg = sum(baseline_counts) / len(baseline_counts)
+    return pd.concat(frames, ignore_index=True), counts, capped
+
+
+def activity_ratio(counts: dict, day: date) -> dict:
+    """Today's count vs the average of the other days, with +1 smoothing."""
+    baseline = [v for d, v in counts.items() if d != day]
+    prev_avg = sum(baseline) / len(baseline)
     return {
-        "news_today": len(today_news),
+        "news_today": counts[day],
         "news_prev_avg": prev_avg,
-        "news_ratio": (len(today_news) + 1) / (prev_avg + 1),   # +1 smoothing
-        "capped": capped,
-        "baseline_counts": baseline_counts,
-        "headlines": today_news,                           # used by Gemini in Step 4b
+        "news_ratio": (counts[day] + 1) / (prev_avg + 1),
     }
 
 
@@ -138,12 +144,10 @@ if __name__ == "__main__":
 
     for symbol in ["RELIANCE", "ITC", "TRENT", "NTPC"]:
         query = build_query(symbol, companies[symbol])
-        act = news_activity(query, day)
+        news, counts, capped = collect_news(query, day)
+        act = activity_ratio(counts, day)
         print(f"=== {symbol}  query: {query} ===")
-        print(f"  today: {act['news_today']} | previous 5 weekdays: {act['baseline_counts']} "
-              f"(avg {act['news_prev_avg']:.1f}) | ratio: {act['news_ratio']:.2f}"
-              + ("  [CAP HIT on some day]" if act["capped"] else ""))
-        for _, row in act["headlines"].head(3).iterrows():
-            print(f"  - {row['published_ist']:%H:%M} IST | {row['source'][:18]:<18} | {row['title'][:80]}")
+        print(f"  per day (today first): {list(counts.values())} | ratio: {act['news_ratio']:.2f}"
+              + ("  [CAP HIT on some day]" if capped else ""))
         print()
-        time.sleep(1)                                   # be polite to Google
+        time.sleep(1)
