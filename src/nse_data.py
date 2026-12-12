@@ -17,6 +17,11 @@ NIFTY50_URL = "https://nsearchives.nseindia.com/content/indices/ind_nifty50list.
 UDIFF_START = date(2024, 7, 8)      # first day of NSE's current file format
 RAW_DIR = Path("data/raw")          # one cached file per trading day
 PROCESSED_DIR = Path("data/processed")
+# Old ticker -> current ticker (verified: new prev_close == old last close)
+SYMBOL_ALIASES = {
+    "ZOMATO": "ETERNAL",     # renamed Apr 2025
+    "TATAMOTORS": "TMPV",    # renamed Oct 2025 (after demerger)
+}
 
 # Introduce ourselves like a normal browser (NSE often blocks unknown scripts)
 HEADERS = {
@@ -90,27 +95,31 @@ def get_nifty50_symbols(session: requests.Session) -> list[str]:
 
 
 def get_day(day: date, session: requests.Session) -> pd.DataFrame | None:
-    """Like download_bhavcopy, but reads from the disk cache if we already have that day."""
+    """Like download_bhavcopy, but uses a disk cache (including 'no file' markers)."""
     cache_file = RAW_DIR / f"{day:%Y-%m-%d}.parquet"
+    no_file_marker = RAW_DIR / f"{day:%Y-%m-%d}.none"
     if cache_file.exists():
         return pd.read_parquet(cache_file)
+    if no_file_marker.exists():
+        return None                               # already checked: no trading that day
 
     for attempt in range(1, 4):                   # try up to 3 times
         try:
             df = download_bhavcopy(day, session)
-            break                                 # success -> leave the loop
+            break
         except requests.RequestException as err:
             wait = 5 * attempt
             print(f"  {day}: {err} -> retry {attempt}/3 in {wait}s")
             time.sleep(wait)
-    else:                                         # runs only if the loop never hit 'break'
+    else:
         raise RuntimeError(f"Could not download {day} after 3 attempts")
 
     time.sleep(0.5)                               # be polite to NSE's servers
     if df is not None:
         df.to_parquet(cache_file, index=False)
+    elif day < date.today():                      # today's file may just not be out yet
+        no_file_marker.touch()                    # create an empty marker file
     return df
-
 
 def build_history(start: date, end: date, symbols: list[str],
                   session: requests.Session) -> pd.DataFrame:
@@ -119,13 +128,15 @@ def build_history(start: date, end: date, symbols: list[str],
     trading_days = 0
     day = start
     while day <= end:
-        if day.weekday() < 5:                     # Mon=0 ... Fri=4; skip Sat/Sun
-            df = get_day(day, session)
-            if df is not None:                    # None = holiday
-                frames.append(df[df["symbol"].isin(symbols)])
-                trading_days += 1
-                if trading_days % 25 == 0:
-                    print(f"  ...{trading_days} trading days done (up to {day})")
+        df = get_day(day, session)                # weekends included: special sessions exist
+        if df is not None:
+            df["symbol"] = df["symbol"].replace(SYMBOL_ALIASES)
+            frames.append(df[df["symbol"].isin(symbols)])
+            trading_days += 1
+            if day.weekday() >= 5:
+                print(f"  weekend session found: {day} ({day:%A})")
+            if trading_days % 100 == 0:
+                print(f"  ...{trading_days} trading days done (up to {day})")
         day += timedelta(days=1)
 
     history = pd.concat(frames, ignore_index=True)
