@@ -16,6 +16,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 RSS_CAP = 100              # Google returns at most ~100 items per search
 BASELINE_WEEKDAYS = 5      # compare today with the previous 5 weekdays
 HEADERS = {"User-Agent": "Mozilla/5.0 (personal research project)"}
+RETRY_WAITS = [10, 30, 60]   # seconds to wait after a 429/503 "too busy" reply
+SEARCH_PAUSE = 2             # seconds between searches (be polite)
 
 # Reviewed in notebooks/02_news_checks.ipynb: ambiguous or too-strict official names
 QUERY_OVERRIDES = {
@@ -60,7 +62,14 @@ def build_query(symbol: str, company: str) -> str:
 def fetch_headlines(search: str) -> pd.DataFrame:
     """Raw Google News results for a search string (operators included)."""
     url = RSS_URL.format(query=quote(search))
-    response = requests.get(url, headers=HEADERS, timeout=20)
+    for wait in RETRY_WAITS + [None]:                      # None = last attempt, no more waiting
+        response = requests.get(url, headers=HEADERS, timeout=20)
+        if response.status_code not in (429, 503) or wait is None:
+            break
+        retry_after = response.headers.get("Retry-After", "")
+        sleep_for = int(retry_after) if retry_after.isdigit() else wait
+        print(f"    Google News busy ({response.status_code}) - waiting {sleep_for}s, then retrying")
+        time.sleep(sleep_for)
     response.raise_for_status()
 
     root = ET.fromstring(response.content)
@@ -118,7 +127,7 @@ def collect_news(query: str, day: date) -> tuple[pd.DataFrame, dict, bool]:
     frames, counts, capped = [], {}, False
     for i, d in enumerate(days):
         if i:
-            time.sleep(1)                                  # be polite to Google
+            time.sleep(SEARCH_PAUSE)                       # be polite to Google                                 # be polite to Google
         news, cap = headlines_on_day(query, d)
         counts[d] = len(news)
         frames.append(news.assign(news_day=d))

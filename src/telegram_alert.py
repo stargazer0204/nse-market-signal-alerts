@@ -60,13 +60,18 @@ def format_stock_block(a: dict) -> str:
     """One flagged stock -> a few lines of text."""
     icon = SENTIMENT_ICON.get(a["overall_today"], "⚪")
     star = "⭐ " if a["news_spike"] else ""
+    if a["overall_today"] == "unavailable":
+        news_line = "News: check failed today (volume alert only)"
+    else:
+        news_line = (f"News: {a['news_today']:.0f} relevant today vs {a['news_prev_avg']:.1f}/day "
+                     f"({a['news_ratio']:.1f}×) · {esc(a['overall_today'].upper())} "
+                     f"({a['net_sentiment']:+.2f})")
     lines = [
         f"{star}{icon} <b>{esc(a['symbol'])}</b> — {esc(a['company'])}",
         f"Volume: <b>{a['vol_ratio']:.1f}×</b> normal (z {a['vol_z']:.1f}) · "
         f"{esc(a['spike_type'])}, trades {a['trades_ratio']:.1f}×",
         f"Price today: {a['ret'] * 100:+.1f}%",
-        f"News: {a['news_today']:.0f} relevant today vs {a['news_prev_avg']:.1f}/day "
-        f"({a['news_ratio']:.1f}×) · {esc(a['overall_today'].upper())} ({a['net_sentiment']:+.2f})",
+        news_line,
     ]
     if a.get("reason"):
         lines.append(f"<i>{esc(a['reason'])}</i>")
@@ -79,7 +84,7 @@ def format_alert(day: date, alerts: list[dict]) -> list[str]:
     """All of today's alerts -> one or more Telegram messages (each under MAX_LEN)."""
     header = f"📊 <b>NSE Signal Alerts</b> — {day:%a %d %b %Y} (after close)"
     if not alerts:
-        return [f"{header}\n\nNo volume spikes among NIFTY 50 today.\n✅ Pipeline ran normally."]
+        return [f"{header}\n\nNo volume spikes among NIFTY 50 today."]
 
     # volume+news first, then broad spikes, then by strength
     alerts = sorted(alerts, key=lambda a: (not a["news_spike"], a["spike_type"] != "broad", -a["vol_z"]))
