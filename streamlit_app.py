@@ -1,0 +1,79 @@
+"""Dashboard: live alert history (forward test) + 600-day backtest."""
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+ALERTS = Path("data/alerts/alerts_log.csv")
+BACKTEST = Path("reports/backtest_summary.csv")
+
+st.set_page_config(page_title="NSE Signal Alerts", page_icon="📊", layout="wide")
+st.title("📊 NSE Market Signal Alerts")
+st.caption("NIFTY 50 · end-of-day volume spikes + news check (Google News + Gemini) · "
+           "research project, not investment advice")
+
+
+@st.cache_data(ttl=3600)          # re-read the file at most once an hour
+def load_alerts() -> pd.DataFrame:
+    if not ALERTS.exists():
+        return pd.DataFrame()
+    return pd.read_csv(ALERTS, parse_dates=["date"])
+
+
+alerts = load_alerts()
+if alerts.empty:
+    st.info("No alerts logged yet - the bot runs every weekday at ~19:45 IST.")
+    st.stop()
+
+spikes = alerts[alerts["group"] == "spike"]
+control = alerts[alerts["group"] == "control"]
+
+# ---- 1. Headline numbers ------------------------------------------------
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Trading days logged", alerts["date"].nunique())
+c2.metric("Volume spikes", len(spikes))
+c3.metric("…with a news spike ⭐", int(spikes["news_spike"].sum()))
+c4.metric("Control stocks checked", len(control))
+
+# ---- 2. Recent alerts ---------------------------------------------------
+st.subheader("Recent alerts")
+groups = st.multiselect("Show", ["spike", "control"], default=["spike"])
+view = (alerts[alerts["group"].isin(groups)]
+        .sort_values(["date", "vol_z"], ascending=[False, False]))
+st.dataframe(
+    view[["date", "group", "symbol", "vol_ratio", "spike_type", "ret", "news_ratio",
+          "relevant_today", "news_spike", "overall_today", "reason"]],
+    hide_index=True,
+    column_config={
+        "date": st.column_config.DateColumn("Date"),
+        "vol_ratio": st.column_config.NumberColumn("Volume ×", format="%.1f"),
+        "ret": st.column_config.NumberColumn("Price %", format="percent"),
+        "news_ratio": st.column_config.NumberColumn("News ×", format="%.2f"),
+        "relevant_today": st.column_config.NumberColumn("About company", format="%.0f"),
+        "news_spike": st.column_config.CheckboxColumn("⭐"),
+        "overall_today": "Sentiment",
+        "reason": "Gemini's reason",
+    },
+)
+
+# ---- 3. Spikes per day --------------------------------------------------
+st.subheader("Volume spikes per day")
+st.caption("A tall bar where many stocks spike together usually means an index rebalance, not company news.")
+st.bar_chart(spikes.groupby(spikes["date"].dt.date).size().rename("spikes"))
+
+# ---- 4. Spike vs control (early forward test) ---------------------------
+st.subheader("Spike stocks vs random control stocks")
+compare = (alerts.groupby("group")[["news_ratio", "relevant_today", "net_sentiment"]]
+           .mean().round(2))
+compare["n"] = alerts.groupby("group").size()
+st.dataframe(compare)
+st.caption(f"Early forward test: {alerts['date'].nunique()} trading day(s) so far - far too few "
+           "to conclude anything. The question it will answer: do volume-spike stocks really have "
+           "more company news than randomly chosen stocks?")
+
+# ---- 5. Backtest --------------------------------------------------------
+st.subheader("Backtest: 600 trading days × 50 stocks")
+if BACKTEST.exists():
+    st.dataframe(pd.read_csv(BACKTEST).round(2), hide_index=True)
+    st.caption("Volume spikes were followed by larger moves (size), but showed no directional edge. "
+               "Returns measured from the next day's open vs an equal-weighted basket of the 50 stocks.")

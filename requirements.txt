@@ -3,3 +3,4 @@ pyarrow==26.0.1
 requests==2.34.2
 python-dotenv==1.2.4
 google-genai==3.9.0
+streamlit==1.68.0

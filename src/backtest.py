@@ -6,7 +6,7 @@ import pandas as pd
 
 HORIZONS = [1, 3, 5]   # trading days held after the signal
 IN_FILE = Path("data/processed/nifty50_signals.parquet")
-OUT_FILE = Path("data/processed/backtest_summary.csv")
+OUT_FILE = Path("reports/backtest_summary.csv")   # small results file, committed for the dashboard
 
 
 def add_forward_returns(df: pd.DataFrame) -> pd.DataFrame:
@@ -65,6 +65,7 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
         rows.append({"horizon": f"{h}d", "group": "spike, follow direction", **stats(follow)})
     return pd.DataFrame(rows)
 
+OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
 if __name__ == "__main__":
     df = add_forward_returns(pd.read_parquet(IN_FILE))
