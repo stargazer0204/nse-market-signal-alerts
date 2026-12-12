@@ -1,7 +1,9 @@
 """Download NSE daily bhavcopy (end-of-day market summary) files."""
 import io
+import time
 import zipfile
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -11,6 +13,10 @@ BHAVCOPY_URL = (
     "https://nsearchives.nseindia.com/content/cm/"
     "BhavCopy_NSE_CM_0_0_0_{yyyymmdd}_F_0000.csv.zip"
 )
+NIFTY50_URL = "https://nsearchives.nseindia.com/content/indices/ind_nifty50list.csv"
+UDIFF_START = date(2024, 7, 8)      # first day of NSE's current file format
+RAW_DIR = Path("data/raw")          # one cached file per trading day
+PROCESSED_DIR = Path("data/processed")
 
 # Introduce ourselves like a normal browser (NSE often blocks unknown scripts)
 HEADERS = {
@@ -72,16 +78,74 @@ def download_bhavcopy(day: date, session: requests.Session) -> pd.DataFrame | No
     df = df[df["series"] == "EQ"].copy()
     df["date"] = pd.to_datetime(df["date"])
     return df.reset_index(drop=True)
+def get_nifty50_symbols(session: requests.Session) -> list[str]:
+    """Download today's NIFTY 50 constituent list and save a copy."""
+    response = session.get(NIFTY50_URL, timeout=20)
+    response.raise_for_status()
+    df = pd.read_csv(io.StringIO(response.text))
+    df.columns = df.columns.str.strip()          # remove stray spaces in headers
+    symbols = sorted(df["Symbol"].str.strip())
+    pd.Series(symbols, name="symbol").to_csv(PROCESSED_DIR / "nifty50_symbols.csv", index=False)
+    return symbols
 
+
+def get_day(day: date, session: requests.Session) -> pd.DataFrame | None:
+    """Like download_bhavcopy, but reads from the disk cache if we already have that day."""
+    cache_file = RAW_DIR / f"{day:%Y-%m-%d}.parquet"
+    if cache_file.exists():
+        return pd.read_parquet(cache_file)
+
+    for attempt in range(1, 4):                   # try up to 3 times
+        try:
+            df = download_bhavcopy(day, session)
+            break                                 # success -> leave the loop
+        except requests.RequestException as err:
+            wait = 5 * attempt
+            print(f"  {day}: {err} -> retry {attempt}/3 in {wait}s")
+            time.sleep(wait)
+    else:                                         # runs only if the loop never hit 'break'
+        raise RuntimeError(f"Could not download {day} after 3 attempts")
+
+    time.sleep(0.5)                               # be polite to NSE's servers
+    if df is not None:
+        df.to_parquet(cache_file, index=False)
+    return df
+
+
+def build_history(start: date, end: date, symbols: list[str],
+                  session: requests.Session) -> pd.DataFrame:
+    """Collect every trading day from start to end, keeping only the given symbols."""
+    frames = []
+    trading_days = 0
+    day = start
+    while day <= end:
+        if day.weekday() < 5:                     # Mon=0 ... Fri=4; skip Sat/Sun
+            df = get_day(day, session)
+            if df is not None:                    # None = holiday
+                frames.append(df[df["symbol"].isin(symbols)])
+                trading_days += 1
+                if trading_days % 25 == 0:
+                    print(f"  ...{trading_days} trading days done (up to {day})")
+        day += timedelta(days=1)
+
+    history = pd.concat(frames, ignore_index=True)
+    return history.sort_values(["symbol", "date"]).reset_index(drop=True)
 
 if __name__ == "__main__":
-    session = make_session()
-    test_day = date(2026, 12, 11)  # last Friday
-    df = download_bhavcopy(test_day, session)
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
-    if df is None:
-        print(f"No file for {test_day} (holiday/weekend, or not published yet)")
-    else:
-        print(f"EQ stocks on {test_day}: {len(df)}")
-        print(df.dtypes, "\n")
-        print(df[df["symbol"].isin(["RELIANCE", "TCS", "INFY"])])
+    session = make_session()
+    symbols = get_nifty50_symbols(session)
+    print(f"NIFTY 50 symbols: {len(symbols)} -> {symbols[:5]} ...")
+
+    history = build_history(UDIFF_START, date.today(), symbols, session)
+
+    out_file = PROCESSED_DIR / "nifty50_daily.parquet"
+    history.to_parquet(out_file, index=False)
+    print(f"\nSaved {len(history):,} rows to {out_file}")
+    print(f"Dates: {history['date'].min().date()} to {history['date'].max().date()} "
+          f"({history['date'].nunique()} trading days)")
+    print(f"Symbols found: {history['symbol'].nunique()}")
+    print("\nRows per symbol:")
+    print(history.groupby("symbol").size().describe())
