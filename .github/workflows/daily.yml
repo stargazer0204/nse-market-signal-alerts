@@ -54,6 +54,7 @@ jobs:
           python -m src.main $ARGS
 
       - name: Commit the alert log
+        if: always()                # commit logs even if the pipeline step failed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -98,7 +98,7 @@ def deliver(messages: list[str], dry_run: bool) -> None:
 
 def run(day: date, dry_run: bool, force: bool) -> None:
     print(f"Run for {day}  (dry_run={dry_run})")
-    if already_logged(day) and not force:
+    if already_logged(day) and not force and not dry_run:
         print("Already logged for this date - use --force to run again.")
         return
 
@@ -161,9 +161,11 @@ def run(day: date, dry_run: bool, force: bool) -> None:
     if headline_frames:
         append_csv(pd.concat(headline_frames)[HEADLINE_COLS], HEADLINES_LOG)
     print(f"\nSent {len(messages)} message(s). Logged {len(records)} stock(s) to {ALERTS_LOG}.")
-    added = evaluate.update_outcomes(signals)
-    print(f"Forward test: scored {added} matured alert(s) -> {evaluate.OUTCOMES}")
-
+    try:
+        added = evaluate.update_outcomes(signals)
+        print(f"Forward test: scored {added} matured alert(s) -> {evaluate.OUTCOMES}")
+    except Exception as err:                     # scoring is a bonus; the log must survive
+        print(f"Forward-test scoring failed ({type(err).__name__}: {err}) - will retry tomorrow")
 
 if __name__ == "__main__":
     args = parse_args()

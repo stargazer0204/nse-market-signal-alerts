@@ -78,11 +78,11 @@ st.caption(f"Early forward test: {alerts['date'].nunique()} trading day(s) so fa
 
 # ---- Live results (forward test) ----------------------------------------
 st.subheader("Live results (forward test)")
-if not OUTCOMES.exists():
+out = pd.read_csv(OUTCOMES, parse_dates=["date"]) if OUTCOMES.exists() else pd.DataFrame()
+scored = alerts.merge(out, on=["date", "symbol"], how="inner") if not out.empty else pd.DataFrame()
+if scored.empty:
     st.info("Outcomes appear about 5 trading days after each alert - the first ones around mid-December.")
 else:
-    out = pd.read_csv(OUTCOMES, parse_dates=["date"])
-    scored = alerts.merge(out, on=["date", "symbol"], how="inner")
     scored["bucket"] = np.select(
         [scored["group"].eq("control"), scored["news_spike"].astype(bool)],
         ["control (random)", "⭐ volume + news"],
