@@ -32,6 +32,13 @@ def add_volume_signal(df: pd.DataFrame) -> pd.DataFrame:
     # human-friendly version: "today traded 3.1x its typical volume"
     df["vol_ratio"] = df["adj_volume"] / np.exp(df["base_mean"])
     df["volume_spike"] = (df["vol_z"] >= Z_THRESHOLD) & ~df["is_action_day"]
+        # Count of trades vs its own baseline: many more trades = broad interest; few = block deal
+    log_trades = np.log(df["trades"]).where(~df["is_action_day"])
+    trades_base = log_trades.groupby(df["symbol"]).transform(
+        lambda s: s.shift(1).rolling(WINDOW, min_periods=MIN_PERIODS).mean())
+    df["trades_ratio"] = df["trades"] / np.exp(trades_base)
+    df["spike_type"] = np.where(~df["volume_spike"], "none",
+                       np.where(df["trades_ratio"] >= 2, "broad", "block-like"))
     return df
 
 

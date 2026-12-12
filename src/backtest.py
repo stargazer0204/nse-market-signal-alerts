@@ -35,18 +35,33 @@ def stats(x: pd.Series) -> dict:
     }
 
 
+def welch_t(a: pd.Series, b: pd.Series) -> float:
+    """How many 'standard errors' apart two group averages are (unequal sizes/spreads allowed)."""
+    return (a.mean() - b.mean()) / np.sqrt(a.var() / len(a) + b.var() / len(b))
+
+
 def summarize(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per (horizon, group): direction, hit rate, move size, and significance."""
+    groups = {
+        "all spikes": lambda d: d["volume_spike"],
+        "broad spikes": lambda d: d["spike_type"] == "broad",
+        "block-like spikes": lambda d: d["spike_type"] == "block-like",
+        "no spike": lambda d: ~d["volume_spike"],
+    }
     rows = []
     for h in HORIZONS:
         col = f"exc_{h}d"
         d = df.dropna(subset=[col, "vol_z"])
-        spike = d[d["volume_spike"]]
-        normal = d[~d["volume_spike"]]
-        # +1 if the stock rose on the spike day, -1 if it fell: did the move continue?
-        follow = np.sign(spike["ret"]) * spike[col]
+        normal_abs = d.loc[~d["volume_spike"], col].abs()
 
-        rows.append({"horizon": f"{h}d", "group": "spike", **stats(spike[col])})
-        rows.append({"horizon": f"{h}d", "group": "no spike", **stats(normal[col])})
+        for name, pick in groups.items():
+            x = d.loc[pick(d), col]
+            rows.append({"horizon": f"{h}d", "group": name, **stats(x),
+                         "size_t_vs_normal": welch_t(x.abs(), normal_abs)})
+
+        # +1 if the stock rose on the spike day, -1 if it fell: did the move continue?
+        spike = d[d["volume_spike"]]
+        follow = np.sign(spike["ret"]) * spike[col]
         rows.append({"horizon": f"{h}d", "group": "spike, follow direction", **stats(follow)})
     return pd.DataFrame(rows)
 
@@ -56,6 +71,6 @@ if __name__ == "__main__":
     summary = summarize(df)
     summary.to_csv(OUT_FILE, index=False)
 
-    pd.set_option("display.width", 120)
+    pd.set_option("display.width", 150)
     print(summary.round(2).to_string(index=False))
     print(f"\nSaved to {OUT_FILE}")
