@@ -63,7 +63,14 @@ def fetch_headlines(search: str) -> pd.DataFrame:
     """Raw Google News results for a search string (operators included)."""
     url = RSS_URL.format(query=quote(search))
     for wait in RETRY_WAITS + [None]:                      # None = last attempt, no more waiting
-        response = requests.get(url, headers=HEADERS, timeout=20)
+        try:
+            response = requests.get(url, headers=HEADERS, timeout=20)
+        except (requests.Timeout, requests.ConnectionError):
+            if wait is None:
+                raise                                      # out of retries: give up loudly
+            print(f"    Google News not responding - waiting {wait}s, then retrying")
+            time.sleep(wait)
+            continue                                       # jump to the next attempt
         if response.status_code not in (429, 503) or wait is None:
             break
         retry_after = response.headers.get("Retry-After", "")

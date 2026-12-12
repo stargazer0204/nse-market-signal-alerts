@@ -49,26 +49,29 @@ def already_logged(day: date) -> bool:
 
 
 def analyse_news(symbol: str, company: str, day: date, client) -> tuple[dict, pd.DataFrame]:
-    """News counts + Gemini sentiment for one stock. Never crashes the pipeline."""
+    """Raw news ratio (deterministic) + Gemini judgement on today's headlines. Never crashes."""
     try:
         found, raw_counts, capped = news.collect_news(news.build_query(symbol, company), day)
         labelled, summary = sentiment.judge_headlines(symbol, company, found, day, client)
-        act = news.activity_ratio(sentiment.estimate_relevant_counts(raw_counts, labelled), day)
     except Exception as err:            # graceful degradation: the volume alert still goes out
         print(f"    news/sentiment failed for {symbol}: {type(err).__name__}: {err}")
         nan = float("nan")
-        return ({"news_today": nan, "news_prev_avg": nan, "news_ratio": nan, "news_spike": False,
-                 "overall_today": "unavailable", "net_sentiment": 0.0, "reason": "",
-                 "top_headline": "", "top_link": "", "news_capped": False}, pd.DataFrame())
+        return ({"news_today": nan, "news_prev_avg": nan, "news_ratio": nan, "relevant_today": nan,
+                 "news_spike": False, "overall_today": "unavailable", "net_sentiment": 0.0,
+                 "reason": "", "top_headline": "", "top_link": "", "news_capped": False},
+                pd.DataFrame())
 
-    today_relevant = (labelled[(labelled["news_day"] == day) & labelled["relevant"].eq(True)]
-                      .sort_values("published_ist", ascending=False))
-    top = today_relevant.iloc[0] if not today_relevant.empty else None   # newest relevant headline
+    act = news.activity_ratio(raw_counts, day)                 # same searches -> same numbers
+    relevant_today = summary["relevant_today_est"]
+    top_rows = labelled[labelled["relevant"].eq(True)].sort_values("published_ist", ascending=False)
+    top = top_rows.iloc[0] if not top_rows.empty else None     # newest relevant headline
     info = {
         "news_today": act["news_today"],
         "news_prev_avg": act["news_prev_avg"],
         "news_ratio": act["news_ratio"],
-        "news_spike": bool(act["news_today"] >= NEWS_MIN_COUNT and act["news_ratio"] >= NEWS_MIN_RATIO),
+        "relevant_today": relevant_today,
+        # busier than usual AND enough of it is genuinely about this company
+        "news_spike": bool(act["news_ratio"] >= NEWS_MIN_RATIO and relevant_today >= NEWS_MIN_COUNT),
         "overall_today": summary["overall_today"],
         "net_sentiment": summary["net_sentiment"],
         "reason": summary["reason"],

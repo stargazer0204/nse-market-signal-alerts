@@ -1,0 +1,7 @@
+# Let Git normalise line endings in text files
+* text=auto
+# Data and code always stored with Linux-style line endings (LF)
+*.csv text eol=lf
+*.py  text eol=lf
+*.yml text eol=lf
+*.md  text eol=lf

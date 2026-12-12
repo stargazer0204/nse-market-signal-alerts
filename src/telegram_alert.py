@@ -63,9 +63,9 @@ def format_stock_block(a: dict) -> str:
     if a["overall_today"] == "unavailable":
         news_line = "News: check failed today (volume alert only)"
     else:
-        news_line = (f"News: {a['news_today']:.0f} relevant today vs {a['news_prev_avg']:.1f}/day "
-                     f"({a['news_ratio']:.1f}×) · {esc(a['overall_today'].upper())} "
-                     f"({a['net_sentiment']:+.2f})")
+        news_line = (f"News: {a['news_today']:.0f} headlines today vs {a['news_prev_avg']:.1f}/day "
+                     f"({a['news_ratio']:.1f}×), ~{a.get('relevant_today', 0):.0f} about the company · "
+                     f"{esc(a['overall_today'].upper())} ({a['net_sentiment']:+.2f})")
     lines = [
         f"{star}{icon} <b>{esc(a['symbol'])}</b> — {esc(a['company'])}",
         f"Volume: <b>{a['vol_ratio']:.1f}×</b> normal (z {a['vol_z']:.1f}) · "
