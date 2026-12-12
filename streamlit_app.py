@@ -59,7 +59,11 @@ st.dataframe(
 # ---- 3. Spikes per day --------------------------------------------------
 st.subheader("Volume spikes per day")
 st.caption("A tall bar where many stocks spike together usually means an index rebalance, not company news.")
-st.bar_chart(spikes.groupby(spikes["date"].dt.date).size().rename("spikes"))
+all_days = pd.Index(sorted(alerts["date"].dt.date.unique()), name="date")
+per_day = (spikes.groupby(spikes["date"].dt.date).size()
+           .reindex(all_days, fill_value=0))          # days with no spikes show as 0
+per_day.index = per_day.index.astype(str)             # dates as labels -> proper bars
+st.bar_chart(per_day.rename("spikes"))
 
 # ---- 4. Spike vs control (early forward test) ---------------------------
 st.subheader("Spike stocks vs random control stocks")
@@ -74,6 +78,6 @@ st.caption(f"Early forward test: {alerts['date'].nunique()} trading day(s) so fa
 # ---- 5. Backtest --------------------------------------------------------
 st.subheader("Backtest: 600 trading days × 50 stocks")
 if BACKTEST.exists():
-    st.dataframe(pd.read_csv(BACKTEST).round(2), hide_index=True)
+    st.dataframe(pd.read_csv(BACKTEST).round(2).fillna(""), hide_index=True)
     st.caption("Volume spikes were followed by larger moves (size), but showed no directional edge. "
                "Returns measured from the next day's open vs an equal-weighted basket of the 50 stocks.")
