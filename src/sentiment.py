@@ -35,6 +35,8 @@ Below are numbered news headlines. For EACH headline decide:
    results, deals, management, legal or regulatory matters, or its own share price.
    false if it is about a different entity with a similar name, a person, a general
    market round-up, or mentions the company only in passing.
+   Relevance has NOTHING to do with the date: judge a headline from an earlier day
+   exactly as you would judge the same headline published today.
 2. sentiment: the likely effect of that news on {company}'s share price -
    positive, neutral or negative. Use neutral when unclear. Judge the facts, not the tone.
 
@@ -76,6 +78,7 @@ def judge_headlines(symbol: str, company: str, news: pd.DataFrame, day: date,
     """Label a per-day sample of headlines; return (labelled sample, today's summary)."""
     sample = (news.sort_values("published_ist", ascending=False)
                   .groupby("news_day").head(PER_DAY_SAMPLE)      # same cap for every day
+                  .sample(frac=1, random_state=0)                # shuffle: no day always last
                   .reset_index(drop=True))                       # ids = 0, 1, 2, ...
     if sample.empty:
         empty = sample.assign(relevant=pd.Series(dtype=bool), sentiment=pd.Series(dtype=str))

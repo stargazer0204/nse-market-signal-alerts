@@ -61,7 +61,8 @@ def analyse_news(symbol: str, company: str, day: date, client) -> tuple[dict, pd
                  "overall_today": "unavailable", "net_sentiment": 0.0, "reason": "",
                  "top_headline": "", "top_link": "", "news_capped": False}, pd.DataFrame())
 
-    today_relevant = labelled[(labelled["news_day"] == day) & labelled["relevant"].eq(True)]
+    today_relevant = (labelled[(labelled["news_day"] == day) & labelled["relevant"].eq(True)]
+                      .sort_values("published_ist", ascending=False))
     top = today_relevant.iloc[0] if not today_relevant.empty else None   # newest relevant headline
     info = {
         "news_today": act["news_today"],
