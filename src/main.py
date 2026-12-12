@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src import config, corporate_actions, news, nse_data, sentiment, telegram_alert, volume_signal
+from src import config, corporate_actions, evaluate, news, nse_data, sentiment, telegram_alert, volume_signal
 
 LOOKBACK_CALENDAR_DAYS = 60     # enough for the 20-day baseline (+ holidays)
 CONTROL_SAMPLE = 3              # random non-spike stocks checked daily, for comparison
@@ -161,6 +161,8 @@ def run(day: date, dry_run: bool, force: bool) -> None:
     if headline_frames:
         append_csv(pd.concat(headline_frames)[HEADLINE_COLS], HEADLINES_LOG)
     print(f"\nSent {len(messages)} message(s). Logged {len(records)} stock(s) to {ALERTS_LOG}.")
+    added = evaluate.update_outcomes(signals)
+    print(f"Forward test: scored {added} matured alert(s) -> {evaluate.OUTCOMES}")
 
 
 if __name__ == "__main__":

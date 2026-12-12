@@ -1,11 +1,12 @@
 """Dashboard: live alert history (forward test) + 600-day backtest."""
 from pathlib import Path
-
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 ALERTS = Path("data/alerts/alerts_log.csv")
 BACKTEST = Path("reports/backtest_summary.csv")
+OUTCOMES = Path("data/alerts/outcomes.csv")
 
 st.set_page_config(page_title="NSE Signal Alerts", page_icon="📊", layout="wide")
 st.title("📊 NSE Market Signal Alerts")
@@ -74,6 +75,34 @@ st.dataframe(compare)
 st.caption(f"Early forward test: {alerts['date'].nunique()} trading day(s) so far - far too few "
            "to conclude anything. The question it will answer: do volume-spike stocks really have "
            "more company news than randomly chosen stocks?")
+
+# ---- Live results (forward test) ----------------------------------------
+st.subheader("Live results (forward test)")
+if not OUTCOMES.exists():
+    st.info("Outcomes appear about 5 trading days after each alert - the first ones around mid-December.")
+else:
+    out = pd.read_csv(OUTCOMES, parse_dates=["date"])
+    scored = alerts.merge(out, on=["date", "symbol"], how="inner")
+    scored["bucket"] = np.select(
+        [scored["group"].eq("control"), scored["news_spike"].astype(bool)],
+        ["control (random)", "⭐ volume + news"],
+        default="volume only",
+    )
+    table = scored.groupby("bucket").agg(
+        n=("symbol", "size"),
+        avg_move_size_1d=("exc_1d", lambda x: x.abs().mean() * 100),
+        avg_excess_5d=("exc_5d", lambda x: x.mean() * 100),
+    ).round(2)
+    st.dataframe(table)
+
+    called = scored[scored["overall_today"].isin(["positive", "negative"])]
+    if len(called):
+        predicted = np.where(called["overall_today"].eq("positive"), 1, -1)
+        hit = (np.sign(called["exc_5d"]) == predicted).mean()
+        st.metric("Gemini sentiment called the 5-day direction", f"{hit:.0%}",
+                  help=f"{len(called)} alerts with a positive/negative call. 50% = coin flip.")
+    st.caption(f"{len(scored)} alert(s) scored so far. Same return definition as the backtest "
+               "(next day's open, minus the 50-stock average). Small samples are noisy.")
 
 # ---- 5. Backtest --------------------------------------------------------
 st.subheader("Backtest: 600 trading days × 50 stocks")
