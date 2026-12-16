@@ -46,9 +46,14 @@ def build_table(signals: pd.DataFrame) -> pd.DataFrame:
     """Features + target. Rows from the last 5 days keep target = NaN (outcome not known yet)."""
     df = backtest.add_forward_returns(add_features(signals))     # the ONLY forward-looking step
     df[TARGET] = (df["exc_5d"] > 0).astype(float).where(df["exc_5d"].notna())
+    # Second target: is this stock among the BIGGER movers this week (up or down)?
+    df["abs_exc_5d"] = df["exc_5d"].abs()
+    day_median = df.groupby("date")["abs_exc_5d"].transform("median")
+    df["big_move_5d"] = (df["abs_exc_5d"] > day_median).astype(float).where(df["exc_5d"].notna())
     df = df[~df["is_action_day"]]                                 # split/bonus days are mechanical
     df = df.dropna(subset=FEATURES)                               # drop warm-up rows
-    keep = ["date", "symbol", *FEATURES, "volume_spike", "spike_type", "exc_5d", TARGET]
+    keep = ["date", "symbol", *FEATURES, "volume_spike", "spike_type",
+            "exc_5d", "abs_exc_5d", TARGET, "big_move_5d"]
     return df[keep].reset_index(drop=True)
 
 
