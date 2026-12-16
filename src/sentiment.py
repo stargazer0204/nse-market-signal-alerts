@@ -39,8 +39,13 @@ For EACH numbered headline decide:
    results, deals, management, legal or regulatory matters, or its own share price.
    false if it is about a different entity with a similar name, a person, a general
    market round-up, or mentions the company only in passing.
-2. sentiment: the likely effect of that news on {company}'s share price -
-   positive, neutral or negative. Use neutral when unclear. Judge the facts, not the tone.
+2. sentiment: the likely effect of that news on {company}'s share price.
+   Most news is NEUTRAL. Use positive or negative ONLY when the news clearly changes the
+   company's expected earnings, risk or value - e.g. results beating/missing estimates, a large
+   order or contract, an acquisition, regulatory approval or penalty, a lawsuit, an outage or fraud.
+   These are NEUTRAL: routine product launches or discounts, management appointments, generic
+   price-forecast or "stock to watch" pages, and reports that only describe today's price move.
+   Bad news stays negative even if it was later fixed (e.g. an outage, then restored).
 
 Then write today_reason: ONE plain-English sentence summarising ONLY the headlines you marked
 relevant=true. If there are none, write "No relevant news today."

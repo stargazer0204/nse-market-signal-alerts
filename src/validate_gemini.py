@@ -55,7 +55,10 @@ def score() -> None:
         same = both["my_sentiment"].astype(str).str.strip().str.lower() == both["sentiment"].str.lower()
         print(f"\nSentiment agreement on {len(both)} headlines you both called relevant: {same.mean():.0%}")
         print(both.loc[~same, ["item", "title", "my_sentiment", "sentiment"]].to_string(index=False))
-
+    rel_diff = df[me != ai]
+    if len(rel_diff):
+        print("\nRelevance disagreements (you vs Gemini):")
+        print(rel_diff[["item", "title", "my_relevant", "relevant"]].to_string(index=False))
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
