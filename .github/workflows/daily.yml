@@ -4,6 +4,7 @@ on:
   schedule:
     - cron: "15 14 * * 1-5"   # 14:15 UTC = 19:45 IST, Mon-Fri
     - cron: "15 16 * * 1-5"   # 16:15 UTC = 21:45 IST, safety-net run (skips if already logged)
+    - cron: "15 3 * * 2-6"    # 08:45 IST Tue-Sat: next-morning catch-up for missed evenings
   workflow_dispatch:          # adds a manual "Run workflow" button on GitHub
     inputs:
       date:

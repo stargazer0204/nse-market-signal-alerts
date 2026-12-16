@@ -17,12 +17,14 @@ ALERTS_LOG = Path("data/alerts/alerts_log.csv")
 HEADLINES_LOG = Path("data/alerts/headlines_log.csv")
 HEADLINE_COLS = ["date", "group", "symbol", "news_day", "published_ist", "source",
                  "title", "relevant", "sentiment", "link"]
+FIRST_LIVE_DAY = date(2026, 12, 14)   # bot went live; catch-up never fills days before this
+CATCH_UP_DAYS = 7                     # look back this many calendar days for missed trading days
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Daily NSE market-signal pipeline")
-    p.add_argument("--date", type=date.fromisoformat, default=date.today(),
-                   help="trading date YYYY-MM-DD (default: today)")
+    p.add_argument("--date", type=date.fromisoformat, default=None,
+                   help="process one specific trading date YYYY-MM-DD (default: catch up all missing days)")
     p.add_argument("--dry-run", action="store_true",
                    help="print messages instead of sending them, and don't write logs")
     p.add_argument("--force", action="store_true",
@@ -96,13 +98,14 @@ def deliver(messages: list[str], dry_run: bool) -> None:
             telegram_alert.send_message(message)
 
 
-def run(day: date, dry_run: bool, force: bool) -> None:
-    print(f"Run for {day}  (dry_run={dry_run})")
+def run(day: date, dry_run: bool, force: bool,
+        preloaded: tuple | None = None, catch_up: bool = False) -> None:
+    print(f"\nRun for {day}  (dry_run={dry_run}{', catch-up' if catch_up else ''})")
     if already_logged(day) and not force and not dry_run:
         print("Already logged for this date - use --force to run again.")
         return
 
-    signals, unlisted = load_signals(day)
+    signals, unlisted = preloaded if preloaded is not None else load_signals(day)
     day_rows = signals[signals["date"] == pd.Timestamp(day)]
     if day_rows.empty:
         late_enough = pd.Timestamp.now(tz="Asia/Kolkata").hour >= 21
@@ -152,6 +155,8 @@ def run(day: date, dry_run: bool, force: bool) -> None:
     icon = "✅" if news_ok == len(records) else "⚠️"
     messages[-1] += (f"\n\n{icon} Health: NSE data ok · news checks "
                      f"{news_ok}/{len(records)} succeeded")
+    if catch_up:
+        messages[0] = "🔁 <b>Catch-up</b> for a missed evening run\n" + messages[0]
     deliver(messages, dry_run)
 
     if dry_run:
@@ -167,17 +172,50 @@ def run(day: date, dry_run: bool, force: bool) -> None:
     except Exception as err:                     # scoring is a bonus; the log must survive
         print(f"Forward-test scoring failed ({type(err).__name__}: {err}) - will retry tomorrow")
 
+def logged_dates() -> set[str]:
+    if not ALERTS_LOG.exists():
+        return set()
+    return set(pd.read_csv(ALERTS_LOG, usecols=["date"])["date"].astype(str))
+
+
+def run_scheduled(dry_run: bool) -> None:
+    """Process every trading day since go-live that is in the NSE data but not yet logged."""
+    today = date.today()
+    signals, unlisted = load_signals(today)                       # download once, reuse for all days
+    start = max(FIRST_LIVE_DAY, today - timedelta(days=CATCH_UP_DAYS))
+    trading_days = sorted({d.date() for d in signals["date"] if start <= d.date() <= today})
+    done = logged_dates()
+    pending = [d for d in trading_days if str(d) not in done]
+    print(f"Trading days since {start}: {[str(d) for d in trading_days]}")
+    print(f"Missing from the log: {[str(d) for d in pending]}")
+
+    if not pending:
+        if today in trading_days:
+            print("Nothing to do - everything is logged.")
+        elif pd.Timestamp.now(tz="Asia/Kolkata").hour >= 21 and today.weekday() < 5:
+            deliver([f"ℹ️ <b>NSE Signal Alerts</b>: no NSE data for {today} "
+                     "(market holiday, or the file isn't published yet)."], dry_run)
+        else:
+            print("Today's NSE file isn't published yet - a later run will pick it up.")
+        return
+
+    for day in pending:                                           # oldest first
+        run(day, dry_run, force=False, preloaded=(signals, unlisted), catch_up=(day != today))
+
+
 if __name__ == "__main__":
     args = parse_args()
     try:
-        run(args.date, args.dry_run, args.force)
+        if args.date:
+            run(args.date, args.dry_run, args.force)              # one specific day (manual)
+        else:
+            run_scheduled(args.dry_run)                           # normal mode: catch up everything
     except Exception as err:
-        # Never fail silently: tell Telegram, then re-raise so GitHub marks the run as failed
         if not args.dry_run:
             try:
                 telegram_alert.send_message(
-                    f"❌ <b>NSE Signal Alerts</b>: pipeline failed for {args.date} "
+                    f"❌ <b>NSE Signal Alerts</b>: pipeline failed for {args.date or date.today()} "
                     f"({telegram_alert.esc(type(err).__name__)}). Check the GitHub Actions log.")
             except Exception:
-                pass                    # if Telegram itself is down, GitHub's red X still shows
+                pass
         raise
