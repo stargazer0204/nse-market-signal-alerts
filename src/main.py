@@ -20,6 +20,7 @@ HEADLINE_COLS = ["date", "group", "symbol", "news_day", "published_ist", "source
                  "title", "relevant", "sentiment", "link"]
 FIRST_LIVE_DAY = date(2026, 12, 14)   # bot went live; catch-up never fills days before this
 CATCH_UP_DAYS = 7                     # look back this many calendar days for missed trading days
+MARKET_WIDE_SPIKES = 8     # this many spikes in one day = likely index rebalance (set from data)
 
 
 def parse_args() -> argparse.Namespace:
@@ -161,7 +162,7 @@ def run(day: date, dry_run: bool, force: bool,
         records.append({
             "date": str(day), "group": group, "symbol": symbol, "company": companies[symbol],
             "close": row["close"], "ret": row["ret"], "vol_ratio": row["vol_ratio"],
-            "vol_z": row["vol_z"], "spike_type": row["spike_type"], "trades_ratio": row["trades_ratio"],
+            "vol_z": row["vol_z"], "spike_type": row["spike_type"], "trades_ratio": row["trades_ratio"], "market_wide_day": len(spikes) >= MARKET_WIDE_SPIKES,
             **info,
             **model_fields(preds, symbol),
             "logged_at": pd.Timestamp.now(tz="Asia/Kolkata").isoformat(timespec="seconds"),
@@ -171,7 +172,8 @@ def run(day: date, dry_run: bool, force: bool,
         time.sleep(2)                                   # stay well inside Gemini's 15/minute limit
 
     alerts = [r for r in records if r["group"] == "spike"]
-    messages += telegram_alert.format_alert(day, alerts)
+    messages += telegram_alert.format_alert(day, alerts,
+                                            market_wide=len(spikes) >= MARKET_WIDE_SPIKES)
     news_ok = sum(r["overall_today"] != "unavailable" for r in records)
     icon = "✅" if news_ok == len(records) else "⚠️"
     messages[-1] += (f"\n\n{icon} Health: NSE data ok · news checks "

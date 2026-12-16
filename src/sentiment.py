@@ -16,6 +16,7 @@ SAMPLE_SIZE = 30             # max of today's headlines sent to Gemini (newest f
 TITLE_CHARS = 160            # trim very long titles
 NET_THRESHOLD = 0.2          # net sentiment above +0.2 = positive, below -0.2 = negative
 GEMINI_RETRY_WAITS = [10, 30, 60]   # seconds to wait after "busy" errors
+MIN_RELEVANT_FOR_SENTIMENT = 2   # one headline is too little evidence for a sentiment call
 
 
 # ---- The "form" Gemini must fill in -------------------------------------
@@ -72,8 +73,9 @@ def summarize(labelled: pd.DataFrame) -> dict:
     """Overall sentiment computed in CODE from the per-headline labels (deterministic)."""
     relevant = labelled[labelled["relevant"].eq(True)]
     n = len(relevant)
-    if n == 0:
-        return {"relevant_in_sample": 0, "net_sentiment": 0.0, "overall_today": "no relevant news"}
+    if n < MIN_RELEVANT_FOR_SENTIMENT:
+        label = "too little news" if n else "no relevant news"
+        return {"relevant_in_sample": n, "net_sentiment": 0.0, "overall_today": label}
     positive = int((relevant["sentiment"] == "positive").sum())
     negative = int((relevant["sentiment"] == "negative").sum())
     net = (positive - negative) / n                       # -1 (all bad) ... +1 (all good)

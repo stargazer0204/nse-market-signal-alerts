@@ -10,7 +10,8 @@ from src import config
 API = "https://api.telegram.org/bot{token}/{method}"
 MAX_LEN = 3800        # Telegram's hard limit is 4096 characters; keep a safety margin
 
-SENTIMENT_ICON = {"positive": "🟢", "negative": "🔴", "neutral": "⚪", "no relevant news": "⚫"}
+SENTIMENT_ICON = {"positive": "🟢", "negative": "🔴", "neutral": "⚪",
+                  "no relevant news": "⚫", "too little news": "⚫"}
 FOOTER = ("<i>Research signal, not investment advice. Backtest: volume spikes preceded ~24% larger "
           "moves but no directional edge. Move-size model: test AUC 0.55 (8/9 months > 0.5); "
           "direction model showed no edge and is not displayed.</i>")
@@ -85,19 +86,21 @@ def format_stock_block(a: dict) -> str:
     return "\n".join(lines)
 
 
-def format_alert(day: date, alerts: list[dict]) -> list[str]:
+def format_alert(day: date, alerts: list[dict], market_wide: bool = False) -> list[str]:
     """All of today's alerts -> one or more Telegram messages (each under MAX_LEN)."""
     header = f"📊 <b>NSE Signal Alerts</b> — {day:%a %d %b %Y} (after close)"
     if not alerts:
         return [f"{header}\n\nNo volume spikes among NIFTY 50 today."]
 
-    # volume+news first, then broad spikes, then by strength
     alerts = sorted(alerts, key=lambda a: (not a["news_spike"], a["spike_type"] != "broad", -a["vol_z"]))
     n_star = sum(a["news_spike"] for a in alerts)
-    messages = []
     current = f"{header}\n{len(alerts)} volume spike(s) · {n_star} with a news spike ⭐\n"
+    if market_wide:
+        current += (f"🌐 <b>Market-wide day:</b> {len(alerts)} of 50 stocks spiked together - usually "
+                    "an index rebalance or a big market event, so individual signals mean less today.\n")
+    messages = []
     for block in (format_stock_block(a) for a in alerts):
-        if len(current) + len(block) + 2 > MAX_LEN:      # start a new message
+        if len(current) + len(block) + 2 > MAX_LEN:
             messages.append(current)
             current = ""
         current += "\n" + block + "\n"
