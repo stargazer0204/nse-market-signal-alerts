@@ -11,8 +11,9 @@ API = "https://api.telegram.org/bot{token}/{method}"
 MAX_LEN = 3800        # Telegram's hard limit is 4096 characters; keep a safety margin
 
 SENTIMENT_ICON = {"positive": "🟢", "negative": "🔴", "neutral": "⚪", "no relevant news": "⚫"}
-FOOTER = ("<i>Research signal, not investment advice. Backtest (600 days, NIFTY 50): volume spikes "
-          "were followed by ~24% larger next-day moves, with no directional edge.</i>")
+FOOTER = ("<i>Research signal, not investment advice. Backtest: volume spikes preceded ~24% larger "
+          "moves but no directional edge. Move-size model: test AUC 0.55 (8/9 months > 0.5); "
+          "direction model showed no edge and is not displayed.</i>")
 
 
 # ---- Low-level Telegram calls ------------------------------------------
@@ -71,8 +72,12 @@ def format_stock_block(a: dict) -> str:
         f"Volume: <b>{a['vol_ratio']:.1f}×</b> normal (z {a['vol_z']:.1f}) · "
         f"{esc(a['spike_type'])}, trades {a['trades_ratio']:.1f}×",
         f"Price today: {a['ret'] * 100:+.1f}%",
-        news_line,
     ]
+    move = a.get("expected_move_pct")
+    if move is not None and move == move:          # NaN != NaN, so this skips missing values
+        lines.append(f"⚡ Move-size forecast: decile {a['move_decile']:.0f}/10 → expected "
+                     f"~{move:.1f}% vs market over 5 days (typical {a['typical_move_pct']:.1f}%)")
+    lines.append(news_line)
     if a.get("reason"):
         lines.append(f"<i>{esc(a['reason'])}</i>")
     if a.get("top_link"):

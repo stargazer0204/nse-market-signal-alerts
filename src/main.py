@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from src import config, corporate_actions, evaluate, news, nse_data, sentiment, telegram_alert, volume_signal
+from src import (config, corporate_actions, evaluate, news, nse_data, predict,
+                 sentiment, telegram_alert, volume_signal)
 
 LOOKBACK_CALENDAR_DAYS = 60     # enough for the 20-day baseline (+ holidays)
 CONTROL_SAMPLE = 3              # random non-spike stocks checked daily, for comparison
@@ -85,8 +86,14 @@ def analyse_news(symbol: str, company: str, day: date, client) -> tuple[dict, pd
 
 
 def append_csv(df: pd.DataFrame, path: Path) -> None:
-    """Add rows to a CSV; write the header only when the file is new."""
+    """Add rows to a CSV. If the columns changed, rewrite the file with old + new columns
+    (old rows get blanks in new columns - nothing is lost)."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        old = pd.read_csv(path)
+        if list(old.columns) != list(df.columns):
+            pd.concat([old, df], ignore_index=True).to_csv(path, index=False)
+            return
     df.to_csv(path, mode="a", header=not path.exists(), index=False)
 
 
@@ -97,6 +104,13 @@ def deliver(messages: list[str], dry_run: bool) -> None:
         else:
             telegram_alert.send_message(message)
 
+def model_fields(preds: pd.DataFrame, symbol: str) -> dict:
+    """The model outputs for one stock, or blanks if scoring failed."""
+    if symbol in preds.index:
+        return preds.loc[symbol].to_dict()
+    nan = float("nan")
+    return {"move_prob": nan, "move_decile": nan, "expected_move_pct": nan,
+            "typical_move_pct": nan, "beat_prob_shadow": nan}
 
 def run(day: date, dry_run: bool, force: bool,
         preloaded: tuple | None = None, catch_up: bool = False) -> None:
@@ -128,6 +142,12 @@ def run(day: date, dry_run: bool, force: bool,
     control = rng.sample(calm, k=min(CONTROL_SAMPLE, len(calm)))
     print(f"Spikes: {list(spikes['symbol'])} | control group: {control}")
 
+    try:
+        preds = predict.score_day(signals, day)
+    except Exception as err:                 # graceful degradation: alerts go out without the model
+        print(f"    model scoring failed ({type(err).__name__}: {err})")
+        preds = pd.DataFrame()
+
     companies = pd.read_csv(news.SYMBOLS_FILE).set_index("symbol")["company"]
     client = sentiment.get_client() if config.GEMINI_API_KEY else None
 
@@ -143,6 +163,7 @@ def run(day: date, dry_run: bool, force: bool,
             "close": row["close"], "ret": row["ret"], "vol_ratio": row["vol_ratio"],
             "vol_z": row["vol_z"], "spike_type": row["spike_type"], "trades_ratio": row["trades_ratio"],
             **info,
+            **model_fields(preds, symbol),
             "logged_at": pd.Timestamp.now(tz="Asia/Kolkata").isoformat(timespec="seconds"),
         })
         if not labelled.empty:

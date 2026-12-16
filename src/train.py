@@ -102,12 +102,25 @@ def main(target: str) -> None:
         print(f"  {FEATURES[i]:<18} {imp.importances_mean[i]:+.4f}")
 
     final = candidates()[best].fit(df[FEATURES], df[target])      # production: all labelled data
+
+    extra = {}
+    if target == "big_move_5d":
+        # Expected move per decile: measured OUT-OF-SAMPLE on the test months (honest numbers)
+        scored["decile"] = pd.qcut(scored["p"], 10, labels=False)
+        expected = scored.groupby("decile")["abs_exc_5d"].mean().mul(100).round(2).tolist()
+        # Decile boundaries for the production model (ranking only - no outcomes used)
+        all_p = final.predict_proba(df[FEATURES])[:, 1]
+        edges = np.quantile(all_p, np.linspace(0.1, 0.9, 9)).tolist()
+        extra = {"decile_edges": edges, "expected_move_pct": expected,
+                 "typical_move_pct": round(test["abs_exc_5d"].mean() * 100, 2)}
+        print("\nExpected 5-day move vs market by decile (test months):")
+        print("  " + "  ".join(f"D{i + 1}:{m:.2f}%" for i, m in enumerate(expected)))
     model_file = Path(f"models/model_{target}.joblib")
     results_file = Path(f"reports/model_results_{target}.csv")
     model_file.parent.mkdir(parents=True, exist_ok=True)
     results_file.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": final, "features": FEATURES, "name": best, "target": target,
-                 "trained_until": str(df["date"].max().date())}, model_file)
+                 "trained_until": str(df["date"].max().date()), **extra}, model_file)
     results.to_csv(results_file, index=False)
     print(f"\nSaved production model -> {model_file}  |  results -> {results_file}")
 
